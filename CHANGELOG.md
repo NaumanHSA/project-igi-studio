@@ -3,10 +3,21 @@
 What changed in each release of Project IGI Studio, newest first. Each
 section is also that release's notes on GitHub.
 
-## Unreleased
+## 2.3.0
+
+Sentry guns, and the studio on a Mac.
 
 ### New
 
+- **The studio runs on a Mac with Apple Silicon**
+  ([#14](https://github.com/NaumanHSA/project-igi-studio/pull/14)). The editor, the
+  builder and the server run natively; the game runs through Wine (CrossOver, Wine or
+  Whisky), and **Play** starts it in the bottle it is installed in. The studio finds the
+  game in `~/Documents`, `~/Games`, CrossOver and Whisky bottles and `~/.wine`, and keeps
+  API keys in the Keychain. The Mac build is the `.dmg` (or `.zip`) for `arm64` among
+  this release's files; it is not signed yet, so open it the first time with a
+  right-click and **Open**. Testing a mission in the game and the live view still need
+  Windows. Contributed by @Rohith295.
 - **Sentry guns** ([#15](https://github.com/NaumanHSA/project-igi-studio/issues/15)).
   Finding the Bomb's five sentry guns show on the map and in 3D, with what switches them
   on and whose side they are on, and they can be moved or taken out. Place your own from

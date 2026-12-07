@@ -38,6 +38,17 @@ and share it with the community.</p>
 
 ## What's new
 
+**2.3** brings sentry guns, and the studio to the Mac.
+
+- **Sentry guns** (2.3). Finding the Bomb's sentry guns show on the map and in 3D, and
+  you can place your own on any level from the Security tab: hung from the ceiling,
+  on from the start, the alarm or an event, and turned to your side when something
+  happens, as level 14's are when their terminal is hacked
+  ([how they work](https://naumanhsa.github.io/project-igi-studio-site/manual/security#sentry-guns)).
+- **On a Mac** (2.3). The studio runs on Macs with Apple Silicon, with the game through
+  Wine ([on a Mac](https://naumanhsa.github.io/project-igi-studio-site/manual/install#on-a-mac)).
+  Contributed by [@Rohith295](https://github.com/Rohith295).
+
 **2.2** makes events and objectives work in the game: every kind was tried there.
 
 - **Picking on the map shows where things are** (2.2). When an event or an objective
