@@ -64,6 +64,8 @@
     pole:      "M12 9.5a2.5 2.5 0 1 0 .01 0Z M2 12h7.5 M14.5 12H22",
     computer:  "M3.5 4.5h17v11h-17z M5.8 6.8h12.4v6.4H5.8z M9 17.5h6v2.5H9z",
     camera:    "M3 8h12.5v8H3z M15.5 10l5.5-3v10l-5.5-3z",
+    // a sentry gun from above: its turret, the twin barrels forward
+    sentry:    "M12 8.2a6.4 6.4 0 1 0 .01 0Z M12 11.6a3 3 0 1 0 .01 0Z M9.6 1.2h1.8v6.4H9.6z M12.6 1.2h1.8v6.4h-1.8z",
     switch:    "M7 3.5h10v17H7z M10 6.5h4v5.5h-4z",
     alarmbtn:  "M5 4.5h14v15H5z M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z",
     siren:     "M8.5 15.5h-3v-7h3l7-4.5v16z M18 8.5a5 5 0 0 1 0 7",
@@ -150,6 +152,7 @@
   function propIcon(o) {
     var n = String(o.modelName || o.raw || o.model || "").toUpperCase();
     if (o.type === "camera") return "camera";
+    if (o.type === "sentry") return "sentry";
     if (o.type === "switch") return "switch";
     if (o.type === "terminal") return /SWITCH/.test(n) ? "switch" : "computer";
     for (var i = 0; i < PROP_RULES.length; i++) if (PROP_RULES[i][0].test(n)) return PROP_RULES[i][1];

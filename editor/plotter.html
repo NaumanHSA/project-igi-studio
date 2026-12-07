@@ -2059,6 +2059,7 @@ function styleFor(o){
     :o.type==="building"||o.type==="door"?css("--build")
     :o.type==="pickup"||o.type==="terminal"?css("--pickup"):css("--prop");
   if(o.type==="camera")return {c:own?css("--accent"):css("--enemy"),r:1,icon:"camera",kind:"camera",fp:null,pal:own?"own":"green"};
+  if(o.type==="sentry")return {c:own?css("--accent"):css(sentryFriendly(o)?"--player":"--enemy"),r:1,icon:"sentry",kind:"sentry",fp:null,pal:own?"own":"green"};
   if(o.own&&/^(switch|siren|alarmlight|alarmctl)$/.test(o.type))
     return {c:own?css("--accent"):css("--enemy"),r:1,icon:PlanIcons.iconFor(o),kind:"alarm",fp:null,pal:own?"own":"green"};
   var s={c:c,r:BASE_R[o.type]||1.0,icon:icon,kind:o.type,fp:footprint(o),pal:own?"own":"green"};
@@ -2088,7 +2089,7 @@ function screenR(s){
   if(s.kind==="player")return Math.max(8,Math.min(15,k*2.2));
   if(s.kind==="soldier")return Math.max(5.5,Math.min(12,k*1.5));
   if(s.kind==="pickup")return Math.max(6,Math.min(11,k*0.9));
-  if(s.kind==="camera")return Math.max(6,Math.min(11,k*1.1));
+  if(s.kind==="camera"||s.kind==="sentry")return Math.max(6,Math.min(11,k*1.1));
   if(s.kind==="alarm")return Math.max(6,Math.min(11,k*1.0));
   return Math.max(4,Math.min(16,s.r*k));
 }
@@ -2106,7 +2107,7 @@ function visible(o){
   if(isWall(o))return false;             // drawn as a line by drawWalls
   // vehicles, cameras, switches and things that blow up count as props
   // the mission's own alarm kit shows and hides with the cameras
-  var lk=o.type==="camera"||/^(siren|alarmlight|alarmctl)$/.test(o.type)||(o.own&&o.type==="switch")?"cameras"
+  var lk=o.type==="camera"||o.type==="sentry"||/^(siren|alarmlight|alarmctl)$/.test(o.type)||(o.own&&o.type==="switch")?"cameras"
     :/^(vehicle|explodable|switch)$/.test(o.type)?"prop":o.type;
   return layers[lk]!==false;
 }
@@ -2295,6 +2296,156 @@ function drawCameraGhost(){
   ctx.fillStyle=css("--surface");ctx.strokeStyle=css("--accent");ctx.lineWidth=1;
   ctx.beginPath();ctx.roundRect(lx,p[1]+12,w+14,20,4);ctx.fill();ctx.stroke();
   ctx.fillStyle=css("--ink");ctx.fillText(label,lx+7,p[1]+26);ctx.restore();
+}
+/* ---------------- sentry guns ---------------- */
+// The game's AIStationaryGunHolder, level 14's sentry guns: a plate the gun hangs
+// under, 1.3 m down. It works only hanging (turned over to stand on the ground it
+// fired at nothing, seen in the game), so it hangs at a height over the floor or
+// ground, and the build puts it just under a ceiling about that high (plan.py
+// sentry_z); the map and 3D then take the height the build gives it. It turns
+// right round and fires at whoever is not on its side within its range. It is on
+// from the start, from the alarm or from an event, can be switched off by an
+// event, and turned to the player's side by one, as level 14's are when their
+// terminal is hacked.
+var SENTRY_MODEL="456_11_1";
+var SENTRY_DEF={range:50,height:3.5,on:"always",side:"enemy"};
+var SENTRY_H=[2.2,8],SENTRY_R=[5,100];
+function sentryOf(o){return Object.assign({},SENTRY_DEF,(o&&o.sentry)||{})}
+function sentryHeight(o){var h=+sentryOf(o).height;return Math.max(SENTRY_H[0],Math.min(SENTRY_H[1],isNaN(h)?SENTRY_DEF.height:h))}
+// a level's sentry gun on the player's side: its team is 0 from the start
+function sentryFriendly(o){return o.own?sentryOf(o).side==="friend":!!(o.sentry&&String(o.sentry.team).trim()==="0")}
+// the floor or ground under a point: a building's floor when it is inside one
+function sentryFloor(wx,wy,near){
+  var f=floorAt(wx,wy,near);if(f!=null)return f;
+  var g=groundAt(wx,wy);return g!=null?g:guessZ(wx,wy);
+}
+function newSentry(x,y,gamma,k){
+  var s=Object.assign({},SENTRY_DEF,k||{}),h=Math.max(SENTRY_H[0],Math.min(SENTRY_H[1],+s.height||SENTRY_DEF.height));
+  s.height=h;
+  return {uid:uid(),own:true,type:"sentry",qtype:"AIStationaryGunHolder",kind:"sentry",model:SENTRY_MODEL,modelName:"Sentry gun",
+    name:"Sentry gun",x:+x.toFixed(3),y:+y.toFixed(3),z:+(sentryFloor(x,y,null)+h).toFixed(3),gamma:+(gamma||0).toFixed(5),sentry:s};
+}
+function addSentry(wx,wy){
+  var o=newSentry(wx,wy,tool.gamma||0);
+  placements.push(o);sel=o;lastChangeAt=0;touch();renderSide();renderSecurity();draw();
+  settle(o,true);
+  toast("Sentry gun hung "+sentryHeight(o)+" m up. Apply hangs it under the ceiling there, if there is one about that high");
+}
+// how far it fires: a ring round it, dashed
+function drawSentryReach(o,p,own,ghost){
+  var r=(sentryOf(o).range||50)*view.k;
+  if(r<6)return;
+  var col=own?"255,210,74":sentryFriendly(o)?"120,255,140":"255,85,70";
+  ctx.save();
+  ctx.fillStyle="rgba("+col+","+(ghost?0.07:0.05)+")";ctx.strokeStyle="rgba("+col+",.55)";ctx.lineWidth=1;ctx.setLineDash([5,4]);
+  ctx.beginPath();ctx.arc(p[0],p[1],r,0,6.2832);ctx.fill();ctx.stroke();
+  ctx.restore();
+}
+function drawSentryGhost(){
+  var p=w2s(mouse.wx,mouse.wy),o={own:true,type:"sentry",x:mouse.wx,y:mouse.wy,sentry:{range:SENTRY_DEF.range}};
+  drawSentryReach(o,p,true,true);
+  ctx.save();ctx.translate(p[0],p[1]);
+  pointIcon(ctx,{kind:"sentry",icon:"sentry",c:css("--accent")},Math.max(7,Math.min(11,view.k*1.3)),tool.gamma||0,true);
+  ctx.restore();
+  var inside=buildingAt(mouse.wx,mouse.wy,null);
+  var label="Sentry gun  ·  hangs "+SENTRY_DEF.height+" m up"+(inside?" in "+displayName(inside.o):", in the open")+"  ·  fires within "+SENTRY_DEF.range+" m";
+  ctx.save();ctx.font='500 11px "IBM Plex Sans",sans-serif';
+  var w=ctx.measureText(label).width,lx=p[0]+14+w+14>W-8?Math.max(8,p[0]-14-w-14):p[0]+14;
+  ctx.fillStyle=css("--surface");ctx.strokeStyle=css("--accent");ctx.lineWidth=1;
+  ctx.beginPath();ctx.roundRect(lx,p[1]+12,w+14,20,4);ctx.fill();ctx.stroke();
+  ctx.fillStyle=css("--ink");ctx.fillText(label,lx+7,p[1]+26);ctx.restore();
+}
+// In words, when one of the level's sentry guns is on and whose side it is on, from
+// its expressions: level 14 names a variable the alarm sets, and a hacked terminal
+function sentryLevelText(o){
+  var k=o.sentry||{},on=String(k.on||"1").trim(),team=String(k.team||"1").trim(),t;
+  t=on==="1"?"Always on":/CutScene|ConditionalContainer/.test(on)?"On only in a cutscene":"On while: "+on;
+  t+=". "+(team==="0"?"Fires at the enemy, on your side.":team==="1"?"Fires at you.":
+    (/^!\s*Terminal_(\d+)\.isHacked$/.test(team)?"Fires at you until terminal "+team.match(/\d+/)[0]+" is hacked, then at the enemy.":"Its side: "+team+"."));
+  return t;
+}
+function sentrySection(o){
+  if(!o.own)return '<div class="lbl" style="margin-top:12px">Sentry gun</div>'+
+    '<p class="hint" style="margin:0">Hangs from the ceiling and turns right round, firing within '+((o.sentry||{}).range||50)+' m. '+esc(sentryLevelText(o))+'</p>';
+  var k=sentryOf(o),ro=!canEditQuiet(),dis=ro?' disabled':'',sys=alarmSystems(),evs=events;
+  function sld(id,label,v,unit,lo,hi,step){
+    return '<div class="gd-s"><span class="gd-sl" title="'+esc(label)+'">'+label+'</span>'+
+      '<input type="range" class="gd-sr" data-num="'+id+'" data-lo="'+lo+'" data-hi="'+hi+'" data-st="'+step+'" min="0" max="1000" step="1"'+
+      ' value="'+slideT(+v,lo,hi,1)+'" aria-label="'+esc(label)+'"'+dis+'>'+
+      '<input type="number" id="'+id+'" value="'+v+'" min="'+lo+'" max="'+hi+'" step="'+step+'" aria-label="'+esc(label)+', exact"'+dis+'><i>'+unit+'</i></div>';
+  }
+  function evSel(id,cur){
+    return '<label>Event <select id="'+id+'"'+dis+'><option value="">pick one</option>'+evs.map(function(v,i){
+      return '<option value="'+esc(v.uid)+'"'+(cur===v.uid?' selected':'')+'>'+(i+1)+'. '+esc(eventLabel(v))+'</option>'}).join("")+'</select></label>'+
+      (evs.length?'':'<p class="hint">Add one in the Events tab first.</p>');
+  }
+  var h='<div class="drv gx"><div class="lbl" style="margin:12px 0 5px">Sentry gun</div>'+
+    '<div class="gd-opts" id="sg-sliders">'+sld("sg-h","Hangs",+sentryHeight(o).toFixed(1),"m",SENTRY_H[0],SENTRY_H[1],0.1)+
+      sld("sg-r","Range",k.range,"m",SENTRY_R[0],SENTRY_R[1],1)+'</div>'+
+    '<p class="hint" style="margin:6px 0">It hangs that high over the floor under it, and Apply hangs it just under a ceiling about that high. '+
+      'Out in the open it hangs in the air: put it inside a building or under a roof, as level 14 does. It turns right round.</p>'+
+    '<div class="drv-f"><label>On <select id="sg-on"'+dis+'>'+
+      '<option value="always"'+(k.on==="always"?' selected':'')+'>from the start</option>'+
+      '<option value="alarm"'+(k.on==="alarm"?' selected':'')+'>from when the alarm goes off</option>'+
+      '<option value="event"'+(k.on==="event"?' selected':'')+'>from when an event happens</option></select></label>';
+  if(k.on==="alarm")h+='<label>Alarm <select id="sg-alarm"'+dis+'><option value="">the nearest</option>'+sys.map(function(a){
+      return '<option value="'+esc(a.key)+'"'+(k.alarmId===a.key?' selected':'')+'>'+esc(a.name)+'</option>'}).join("")+'</select></label>';
+  if(k.on==="event")h+=evSel("sg-event",k.event);
+  h+='<label>Switched off <select id="sg-off"'+dis+'>'+
+      '<option value=""'+(k.offEvent?'':' selected')+'>never</option>'+
+      '<option value="event"'+(k.offEvent?' selected':'')+'>for good, when an event happens</option></select></label>';
+  if(k.offEvent)h+=evSel("sg-offev",k.offEvent==="?"?"":k.offEvent);
+  h+='<label>Fires <select id="sg-side"'+dis+'>'+
+      '<option value="enemy"'+(k.side==="enemy"?' selected':'')+'>at you</option>'+
+      '<option value="friend"'+(k.side==="friend"?' selected':'')+'>at the enemy, on your side</option>'+
+      '<option value="turns"'+(k.side==="turns"?' selected':'')+'>at you, then at the enemy after an event</option></select></label>';
+  if(k.side==="turns")h+=evSel("sg-sideev",k.sideEvent);
+  h+='</div>';
+  var pr=sentryProblem(o);
+  if(pr)h+='<div class="note bad" style="margin-top:8px">'+esc(pr)+'</div>';
+  return h+'</div>';
+}
+function sentryProblem(o){
+  if(!o||o.type!=="sentry"||!o.own)return null;
+  var k=sentryOf(o);
+  function has(u){return !!u&&u!=="?"&&events.some(function(v){return v.uid===u})}
+  if(k.on==="event"&&!has(k.event))return "Pick the event it comes on with.";
+  if(k.on==="alarm"&&!alarmSystems().length)return "There is no alarm in this mission to start it: it would be on from the start.";
+  if(k.offEvent&&!has(k.offEvent))return "Pick the event that switches it off.";
+  if(k.side==="turns"&&!has(k.sideEvent))return "Pick the event that turns it to your side.";
+  return null;
+}
+function setSentry(o,ch,extra){
+  if(!canEdit())return;
+  setProp(o,Object.assign({sentry:Object.assign({},sentryOf(o),ch)},extra||{}));
+  renderSide();renderSecurity();draw();
+}
+function bindSentrySection(o){
+  if(!o.own||!$("sg-on")||!canEditQuiet())return;
+  // its height: over the floor under where it hangs now
+  function hang(h){
+    var cur=sentryHeight(o),fl=sentryFloor(o.x,o.y,o.z-cur);
+    setSentry(o,{height:h},{z:+(fl+h).toFixed(3)});
+  }
+  var box=$("sg-sliders");
+  box.querySelectorAll(".gd-sr").forEach(function(r){
+    var id=r.getAttribute("data-num"),num=$(id),lo=+r.getAttribute("data-lo"),hi=+r.getAttribute("data-hi"),st=+r.getAttribute("data-st");
+    function commit(v){v=Math.max(lo,Math.min(hi,v));if(id==="sg-h")hang(v);else setSentry(o,{range:v})}
+    // dragging shows it on the map; letting go makes it one change
+    r.addEventListener("input",function(){
+      num.value=slideV(+r.value,lo,hi,1,st);
+      if(id==="sg-r"){o.sentry=Object.assign({},sentryOf(o),{range:+num.value});draw()}
+    });
+    r.addEventListener("change",function(){commit(+num.value)});
+    num.addEventListener("change",function(){var v=parseFloat(num.value);if(!isNaN(v))commit(v)});
+  });
+  $("sg-on").addEventListener("change",function(){setSentry(o,{on:this.value})});
+  if($("sg-alarm"))$("sg-alarm").addEventListener("change",function(){setSentry(o,{alarmId:this.value||undefined})});
+  if($("sg-event"))$("sg-event").addEventListener("change",function(){setSentry(o,{event:this.value||undefined})});
+  $("sg-off").addEventListener("change",function(){setSentry(o,{offEvent:this.value?"?":undefined})});
+  if($("sg-offev"))$("sg-offev").addEventListener("change",function(){setSentry(o,{offEvent:this.value||"?"})});
+  $("sg-side").addEventListener("change",function(){setSentry(o,{side:this.value})});
+  if($("sg-sideev"))$("sg-sideev").addEventListener("change",function(){setSentry(o,{sideEvent:this.value||undefined})});
 }
 // a guard on no alarm: he carries on as he was when one rings, and comes for no one
 var NO_ALARM="none";
@@ -2885,7 +3036,7 @@ var PLAYER_LIFT=0.94;
 // shipped ones do and the build lays it (plan.py PICKUP_RISE): the floor under
 // one is looked for from that far below it
 var PICKUP_RISE=0.03;
-function kindOf(o){return o.type==="soldier"||o.type==="player"?"soldier":o.type==="pickup"?"pickup":"building"}
+function kindOf(o){return o.type==="soldier"||o.type==="player"||o.type==="sentry"?"soldier":o.type==="pickup"?"pickup":"building"}
 function planContext(){
   return {level:LV,empty:MODE==="empty",removeRefs:removeRefs,
     edits:Object.keys(edits).map(function(r){return edits[r]}).filter(function(e){return e.x!=null}),
@@ -2896,7 +3047,7 @@ function planContext(){
 function settle(o,explicit){
   if(!SRV||!o||READONLY||!M||!canMove(o))return;
   // the player's start stands at hip height, as the game's own do (apply_plan.py PLAYER_LIFT)
-  var lift=o.type==="player"?PLAYER_LIFT:0,near=explicit?o.z-lift:null;
+  var lift=o.type==="player"?PLAYER_LIFT:o.type==="sentry"?sentryHeight(o):0,near=explicit?o.z-lift:null;
   // inside a building its floors decide, not the ground under it
   var b=buildingAt(o.x,o.y,explicit?o.z:null);
   if(b&&o.type!=="building"){
@@ -3893,6 +4044,7 @@ function marker(o,s,emph){
   }else{
     var R=screenR(s);
     if(s.kind==="camera"&&view.k>=0.9)drawCameraCone(o,[0,0],o.own,false);
+    if(s.kind==="sentry"&&(o===sel||multi.indexOf(o)>=0))drawSentryReach(o,[0,0],o.own,false);
     if(emph){ctx.strokeStyle=acc;ctx.lineWidth=1.75;ctx.beginPath();ctx.arc(0,0,R+7,0,6.2832);ctx.stroke()}
     pointIcon(ctx,s,R,s.kind==="camera"?camHeading(o):g,o.own);
   }
@@ -3942,6 +4094,12 @@ function pointIcon(g2,s,R,rot,own){
     g2.lineWidth=1.2;g2.strokeStyle=s.c;g2.stroke();
     g2.fillStyle=s.c;g2.strokeStyle=s.c;
     PlanIcons.draw(g2,s.icon,R*0.8,0,{fillAlpha:0.85,line:0.8});
+  }else if(s.kind==="sentry"){
+    // on a dark disc as a camera is, its barrels pointing where it faces first
+    g2.fillStyle="rgba(3,16,6,.82)";g2.beginPath();g2.arc(0,0,R+2,0,6.2832);g2.fill();
+    g2.lineWidth=1.2;g2.strokeStyle=s.c;g2.stroke();
+    g2.fillStyle=s.c;g2.strokeStyle=s.c;
+    PlanIcons.draw(g2,"sentry",R*0.86,rot,{fillAlpha:0.85,line:0.8});
   }else if(s.kind==="camera"){
     // on a dark disc so it reads over roofs, the lens pointing where it looks
     g2.fillStyle="rgba(3,16,6,.82)";g2.beginPath();g2.arc(0,0,R+2,0,6.2832);g2.fill();
@@ -4280,6 +4438,7 @@ function drawGhost(){
   if(!tool||navTool()||groundTool()||!mouse.inside||mouse.down||!LEVEL)return;
   if(tool.group==="prefab"){drawPrefabGhost();return}
   if(tool.group==="camera"){drawCameraGhost();return}
+  if(tool.group==="sentry"){drawSentryGhost();return}
   if(tool.group==="alarm"){drawAlarmGhost();return}
   var pose=placementPose(mouse.wx,mouse.wy),g0=groundAt(pose.x,pose.y);
   var o={own:true,x:pose.x,y:pose.y,z:g0!=null?g0:0,gamma:pose.gamma,name:tool.label,
@@ -5028,6 +5187,7 @@ function addPlacement(wx,wy){
   if(tool.group==="ground")return;          // areas are drawn, not dropped
   if(tool.group==="prefab"){pasteData(tool.data,wx,wy,tool.gamma||0);return}
   if(tool.group==="camera"){addCamera(wx,wy);return}
+  if(tool.group==="sentry"){addSentry(wx,wy);return}
   if(tool.group==="alarm"){addAlarmPart(wx,wy);return}
   if(!tool.joinStep)lastChangeAt=0;         // each placement is its own undo step; a dragged run's panels one
   var g0=groundAt(wx,wy),z=g0!=null?g0:guessZ(wx,wy),o;
@@ -6411,7 +6571,7 @@ function objectInspector(el){
     h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:11px">'+
       fld("ix","X",num(o.x))+fld("iy","Y",num(o.y))+fld("iz","Z",num(o.z))+fld("ig","Facing (°)",(Math.round(((o.gamma||0)*180/Math.PI%360+360)%360*10)/10).toString())+'</div>'+
       rotButtons("data-rot")+
-      (o.type==="camera"?"":floorButtons(o))+(isSoldier?floorNote(o):"");
+      (o.type==="camera"||o.type==="sentry"?"":floorButtons(o))+(isSoldier?floorNote(o):"");
   }else{
     h+='<dl class="kv" style="margin-top:9px"><dt>x</dt><dd>'+num(o.x)+'</dd><dt>y</dt><dd>'+num(o.y)+'</dd><dt>z</dt><dd>'+num(o.z)+'</dd></dl>';
     if(o.type==="door")h+='<p class="hint" style="margin:7px 0 0">Doors slide to a stop position stored with them, so they are not moved here.</p>'+doorSection(o);
@@ -6427,10 +6587,11 @@ function objectInspector(el){
   if(isSoldier)h+=patrolSection(o);
   if(isSoldier)h+=ordersSection(o);
   if(o.type==="camera")h+=cameraSection(o);
+  if(o.type==="sentry")h+=sentrySection(o);
   if(own&&o.type==="switch"&&o.gate)h+=gateSwitchSection(o);
   else if(/^(camera|switch|siren|alarmlight|alarmctl)$/.test(o.type)||(o.own&&o.type==="soldier"))h+=alarmSection(o);
-  var acts='<button class="btn act ro-ok" id="i3d" title="V">'+IC.cube+(move&&canEditQuiet()?'View and place in 3D':'View in 3D')+'</button>';
-  if(!own&&move&&o.type!=="soldier"&&o.type!=="camera")
+  var acts='<button class="btn act ro-ok" id="i3d" title="V">'+IC.cube+(move&&canEditQuiet()&&o.type!=="sentry"?'View and place in 3D':'View in 3D')+'</button>';
+  if(!own&&move&&o.type!=="soldier"&&o.type!=="camera"&&o.type!=="sentry")
     acts+='<button class="btn act" id="isettle" title="G">'+IC.ground+
        (edits[o.ref]&&edits[o.ref].settle?'Will rest on the ground when applied':'Drop onto the ground')+'</button>';
   if(o._orig)acts+='<button class="btn act" id="ireset">'+IC.undo+'Undo changes to this object</button>';
@@ -6467,6 +6628,7 @@ function objectInspector(el){
   bindFloorButtons(el);
   bindTextureSection(el,o);
   if(o.type==="camera")bindCameraSection(o);
+  if(o.type==="sentry")bindSentrySection(o);
   bindAlarmSection(o);
   bindDoorSection(o);
   bindOwnDoorSection(o);
@@ -6629,6 +6791,7 @@ function displayName(o){
   if(!o)return "";
   if(o.own&&o.name)return o.name;
   if(o.type==="camera")return "Security camera"+(o.id>=0?" #"+o.id:"");
+  if(o.type==="sentry")return "Sentry gun"+(o.id>=0?" #"+o.id:"");
   if(o.type==="switch"){
     // an alarm button when an alarm system listens to it; the level's others open
     // a gate, a lift or a door (level 8's radar gates) and go by their own name
@@ -6673,6 +6836,7 @@ function kindText(p){
   if(p.type==="soldier")return (enemyInfo(p.ai)||{label:"Guard"}).label+" · "+weaponLabel(p.weapon);
   if(p.type==="pickup")return "Pickup";
   if(p.type==="camera")return "Camera"+(p.mount?" on "+p.mount:"");
+  if(p.type==="sentry")return "Sentry gun";
   if(p.type==="building")return (segInfo(p.model)?"Fence / wall":"Structure")+" · "+p.model;
   return p.type;
 }
@@ -7048,6 +7212,7 @@ function thumbForObject(o,px){
   if(o.type==="pickup")return markerSwatch("pickup",PlanIcons.weaponIcon(o.pickupId||o.model),o.own?css("--accent"):css("--pickup"),px);
   if(o.type==="player")return markerSwatch("player","player",css("--player"),px);
   if(o.type==="camera")return markerSwatch("camera","camera",o.own?css("--accent"):css("--enemy"),px);
+  if(o.type==="sentry")return markerSwatch("sentry","sentry",o.own?css("--accent"):css(sentryFriendly(o)?"--player":"--enemy"),px);
   if(o.own&&/^(switch|siren|alarmlight|alarmctl)$/.test(o.type))return markerSwatch("alarm",PlanIcons.iconFor(o),css("--accent"),px);
   if(o.model)return thumbFor(o.model,o.type,o.modelName||"",px);
   return iconSwatch("dot",css("--build"),px);
@@ -7505,6 +7670,16 @@ function describe(o){
     if(up!=null)rows.push(["height",up.toFixed(1)+" m up"]);
     if(o.mount)rows.push(["on",o.mount]);
     if(cm.on&&cm.on!=="1")rows.push(["on while",cm.on]);
+  }else if(o.type==="sentry"){
+    var sk=sentryOf(o),fr=sentryFriendly(o);
+    tag=o.own?"Yours":fr?"Ally":"Sentry gun";tagClass=o.own?"own":fr?"":"enemy";
+    desc="A sentry gun hanging from the ceiling, turning right round. "+
+      (o.own?({always:"On from the start",alarm:"On from when the alarm goes off",event:"On from when an event happens"}[sk.on]||"On")+
+        (sk.offEvent?", off for good after an event":"")+". "+
+        ({enemy:"Fires at you.",friend:"Fires at the enemy, on your side.",turns:"Fires at you, then at the enemy after an event."}[sk.side]||"")
+        :sentryLevelText(o));
+    rows.push(["range",(sk.range||50)+" m"]);
+    if(o.own)rows.push(["hangs",sentryHeight(o).toFixed(1)+" m up"]);
   }else{
     var pi=window.PlanIcons?PlanIcons.propIcon(o):null,st=styleFor(o);
     if(o.type==="building"){
@@ -8825,6 +9000,11 @@ function alarmParts(sys){
     sirens:own.filter(function(p){return p.type==="siren"}),
     lights:own.filter(function(p){return p.type==="alarmlight"}),
     reinforce:own.filter(function(p){return p.type==="soldier"&&p.reinforce}),
+    // your sentry guns that come on with it: by its key, or "the nearest"
+    sentries:placements.filter(function(p){
+      var k=p.type==="sentry"&&sentryOf(p);
+      return k&&k.on==="alarm"&&(k.alarmId?k.alarmId===sys.key:((nearestAlarm(p.x,p.y)||{}).key===sys.key));
+    }),
     shipped:{sirens:(d.effects||{}).sirens||0,lights:(d.effects||{}).lights||0,sounds:(d.effects||{}).sounds||0,
              doors:(d.effects||{}).doors||0,reinforce:((d.effects||{}).reinforcements||[]).length}
   };
@@ -8853,7 +9033,11 @@ function secTools(){
     return {group:"camera",id:c.id,label:c.label,short:sweep?"Security camera":"Fixed camera",icon:"camera",
             meta:c.cam.fov+"° view · "+c.cam.range+" m"+(sweep?" · sweeps "+(c.cam.right+c.cam.left)+"°":" · fixed"),
             tip:c.label+"\nMounts on the nearest wall, fence or building edge; R turns it. It raises the alarm it is put on."};
-  }).concat(ALARM_KINDS.filter(function(k){return k.type!=="alarmctl"}).map(function(k){
+  }).concat([{group:"sentry",id:"SENTRY",label:"Sentry gun",short:"Sentry gun",icon:"sentry",
+            meta:"hangs from a ceiling · fires within "+SENTRY_DEF.range+" m",
+            tip:"Sentry gun\nHangs from the ceiling, as level 14's do, and turns right round to fire at the player in range. "+
+              "Place it inside a building or under a roof. It can come on with the alarm, and be turned to your side."}])
+  .concat(ALARM_KINDS.filter(function(k){return k.type!=="alarmctl"}).map(function(k){
     return {group:"alarm",id:k.id,label:k.label,short:k.label,icon:PlanIcons.iconFor({type:k.type,own:true}),
             meta:k.meta+(k.model?" · "+k.model:""),tip:k.label+"\n"+k.tip};
   }));
@@ -8903,6 +9087,7 @@ function renderSecurity(){
         P.sirens.map(function(o){return icon(o,"siren","wails while it rings")}),
         P.lights.map(function(o){return icon(o,"alarmlight","flashes while it rings")}),
         P.reinforce.map(function(o){return icon(o,"guardface","appears when it rings, "+(o.reinforce||1)+"×")}),
+        P.sentries.map(function(o){return icon(o,"sentry","comes on, and stays on")}),
         P.shipped.sirens?['<span class="al-note">'+P.shipped.sirens+' sirens of the level’s</span>']:[],
         P.shipped.lights?['<span class="al-note">'+P.shipped.lights+' lights of the level’s</span>']:[],
         P.shipped.sounds?['<span class="al-note">the alarm is heard around the base</span>']:[],
@@ -11810,7 +11995,7 @@ function spec3d(o){
   return {key:k||("x:"+o.type+":"+o.x+","+o.y+","+o.z),name:displayName(o),type:o.type,
     model:m&&MeshSprites.has(m)?m:null,x:o.x,y:o.y,z:z,rot:r.rot,head:r.head,headOff:r.off,headSign:r.sign||1,
     lift:o.type==="player"?-PLAYER_LIFT:0,
-    kind:!canMove(o)||!canEditQuiet()?"fixed":WALL_ITEMS[o.type]?"wall":"floor",
+    kind:!canMove(o)||!canEditQuiet()||o.type==="sentry"?"fixed":WALL_ITEMS[o.type]?"wall":"floor",
     editable:!!k&&canMove(o)&&canEditQuiet(),own:fresh(o),solid:!!st&&st.pal==="solid",
     cam:o.type==="camera"?Object.assign({model:CAM_MODELS.camera},camOf(o)):null,on:o.mount||"",gun:gn.gun||null,grip:gn.grip||null,
     flies:!!o.flight};
@@ -13971,6 +14156,7 @@ function legendRows(){
   objs.forEach(function(o){
     if(o.type==="soldier"){bump(isAlly(o)?"ally":o.own?"own":"s:"+PlanIcons.soldierIcon(o.ai))}
     else if(o.type==="camera")bump(o.own?"camOwn":"cam");
+    else if(o.type==="sentry")bump(o.own?"sentryOwn":"sentry");
     else if(o.type==="player")bump("player");
     else if(o.type==="pickup"){var wi=PlanIcons.weaponIcon(o.pickupId||o.model);seenWeapon[wi]=(seenWeapon[wi]||0)+1}
     else{
@@ -13994,6 +14180,8 @@ function legendRows(){
   if(ownAlarm)row("Security",function(){return markerSwatch("alarm","alarmctl",acc,20)},"Your alarm hardware",ownAlarm);
   if(count.cam)row("Security",function(){return markerSwatch("camera","camera",red,20)},"Security camera",count.cam);
   if(count.camOwn)row("Security",function(){return markerSwatch("camera","camera",acc,20)},"Your cameras",count.camOwn);
+  if(count.sentry)row("Security",function(){return markerSwatch("sentry","sentry",red,20)},"Sentry gun",count.sentry);
+  if(count.sentryOwn)row("Security",function(){return markerSwatch("sentry","sentry",acc,20)},"Your sentry guns",count.sentryOwn);
   if(count.cam||count.camOwn){
     row("Security",function(){return fillSwatch("rgba(255,85,70,.3)")},"What a camera sees (zoom in)");
     row("Security",function(){return lineSwatch("measure")},"Dashed: how far it sweeps");
@@ -14212,6 +14400,7 @@ function planOf(){
         keepGround:p.keepGround||undefined,
         label:p.type==="building"&&p.label?{title:p.label.title||"",info:p.label.info||""}:undefined,
         cam:p.type==="camera"?p.cam:undefined,alarm:p.type==="camera"?p.alarm!==false:undefined,
+        sentry:p.type==="sentry"?JSON.parse(JSON.stringify(sentryOf(p))):undefined,
         mount:p.mount||undefined,turn:p.turn||undefined,
         alarmId:p.alarmId||undefined,hackTime:p.type==="alarmctl"?(p.hackTime!=null?p.hackTime:4):undefined,
         exact:p.exact||undefined,
@@ -16256,7 +16445,7 @@ function mapMenuItems(sx,sy){
       o.own?{label:"Duplicate",act:function(){
         var c=JSON.parse(JSON.stringify(o));c.uid=uid();c.own=true;c.x+=3;c.y-=3;placements.push(c);sel=c;touch();renderSide();draw();
       }}:null,
-      {label:canMove(o)&&canEditQuiet()?"View and place in 3D":"View in 3D",kbd:"V",act:function(){sel=o;multi=[];renderSide();open3d(o)}},
+      {label:canMove(o)&&canEditQuiet()&&o.type!=="sentry"?"View and place in 3D":"View in 3D",kbd:"V",act:function(){sel=o;multi=[];renderSide();open3d(o)}},
       canMove(o)?{label:"Rotate 90°",kbd:"R ×6",act:function(){setProp(o,{gamma:+(((o.gamma||0)+Math.PI/2)%(Math.PI*2)).toFixed(5)});sel=o;renderSide();draw()}}:null,
       soldier?{label:"Edit patrol route",act:function(){sel=o;patrolMode=true;renderSide();draw()}}:null,
       soldier&&(o.patrol||[]).length?{label:"Remove his patrol (he stands guard)",act:function(){setPatrol(o,[]);sel=o;renderSide();draw()}}:null,
@@ -18792,7 +18981,7 @@ var AIB=(function(){
     if(editable()&&!objBase)seedObjectives();
     var b=playBounds(),bi=builtin(LV)||{},L=levelThings(),pl=playerObj(),cnt={},mine={};
     L.forEach(function(o){
-      var k=o.type==="soldier"?"guards":o.type==="camera"?"cameras":o.qtype==="Terminal"?"terminals":o.type==="door"?"doors":
+      var k=o.type==="soldier"?"guards":o.type==="camera"?"cameras":o.type==="sentry"?"sentry_guns":o.qtype==="Terminal"?"terminals":o.type==="door"?"doors":
         o.type==="pickup"?"pickups":o.type==="building"?"buildings":null;
       if(k)cnt[k]=(cnt[k]||0)+1;
     });
@@ -18874,6 +19063,7 @@ var AIB=(function(){
       if(o.own&&(o.patrol||[]).length){var ns={};nodesOf(String(o.graph)).forEach(function(n){ns[n.id]=n});navNodes.forEach(function(q){ns["n:"+q.uid]=q});r.patrol=(o.patrol||[]).map(function(id){var n=ns[id];return n?[r1(n.x),r1(n.y)]:id})}
     }
     if(o.type==="camera"&&o.cam)r.camera={range_m:o.cam.range,fov_deg:o.cam.fov,sweeps:o.cam.speed>0,raises_alarm:o.alarm!==false,on:o.mount||null};
+    if(o.type==="sentry")r.sentry=o.own?sentryBrief(o):{range_m:(o.sentry||{}).range,about:sentryLevelText(o)};
     var t=objTargetOf(o);
     r.objectives=objectives.map(function(ob,i){return ob.target&&((t.uid&&ob.target.uid===t.uid)||(t.ref&&ob.target.ref===t.ref))?i+1:0}).filter(Boolean);
     r.events=events.map(function(v,i){var et=eventTarget(v);return et===o||o.arriveOn===v.uid?i+1:0}).filter(Boolean);
@@ -19154,6 +19344,44 @@ var AIB=(function(){
     placements.push(o);changed();
     return {ok:true,placed:[brief(o)],mounted_on:m.on?(/^colbox/i.test(m.on)?"a wall":m.on):"its own post, 3 m up (no wall within 4 m)",
       alarm:o.alarm?(sys?sys.name:"none near: add an alarm system"):"does not raise the alarm",ids:[o.uid],at:{x:o.x,y:o.y}};
+  };
+  // a sentry gun's settings from a tool's arguments, over what it has: {k} or {error}
+  var SENTRY_ARGS=["range_m","height_m","on","alarm","event_number","off_event_number","side","side_event_number"];
+  function sentryArgs(a,base){
+    var k=Object.assign({},base||SENTRY_DEF);
+    function ev(n,what){var v=events[(parseInt(n,10)||0)-1];return v?v.uid:null}
+    if(a.range_m!=null)k.range=Math.max(SENTRY_R[0],Math.min(SENTRY_R[1],Math.round(+a.range_m)||SENTRY_DEF.range));
+    if(a.height_m!=null)k.height=+Math.max(SENTRY_H[0],Math.min(SENTRY_H[1],+a.height_m||SENTRY_DEF.height)).toFixed(1);
+    if(a.on!=null){
+      if(!/^(always|alarm|event)$/.test(a.on))return {error:"on is always, alarm or event."};
+      k.on=a.on;delete k.alarmId;delete k.event;
+      if(a.on==="alarm"&&a.alarm){if(!alarmByKey(a.alarm))return {error:"No alarm has the key "+a.alarm+" (get_overview lists them)."};k.alarmId=a.alarm}
+      if(a.on==="event"){k.event=ev(a.event_number);if(!k.event)return {error:"on event needs event_number: an event from add_event, 1 first."}}
+    }
+    if(a.off_event_number!=null){
+      if(+a.off_event_number===0)delete k.offEvent;
+      else{k.offEvent=ev(a.off_event_number);if(!k.offEvent)return {error:"There is no event "+a.off_event_number+"."}}
+    }
+    if(a.side!=null){
+      if(!/^(enemy|friend|turns)$/.test(a.side))return {error:"side is enemy, friend or turns."};
+      k.side=a.side;delete k.sideEvent;
+      if(a.side==="turns"){k.sideEvent=ev(a.side_event_number);if(!k.sideEvent)return {error:"side turns needs side_event_number: the event that turns it to the player's side."}}
+    }
+    return {k:k};
+  }
+  function sentryBrief(o){
+    var k=sentryOf(o),inside=buildingAt(o.x,o.y,o.z-sentryHeight(o));
+    return {range_m:k.range,height_m:sentryHeight(o),on:k.on,alarm:k.alarmId||null,side:k.side,
+      hangs:inside?"in "+displayName(inside.o)+": Apply hangs it under the ceiling there if one is about that high"
+        :"in the open, with nothing over it: a sentry gun hangs, so it belongs inside a building or under a roof"};
+  }
+  H.place_sentry_gun=function(a){
+    if(!editable())return fail(RO);
+    var s=sentryArgs(a,null);if(s.error)return fail(s.error);
+    var w=where(a),o=newSentry(w.x,w.y,0,s.k);
+    if(a.facing_deg!=null||a.face_toward)o.gamma=facingArg(a,o.x,o.y,o.gamma);
+    placements.push(o);changed();settle(o,true);
+    return {ok:true,placed:[brief(o)],sentry:sentryBrief(o),ids:[o.uid],at:{x:o.x,y:o.y}};
   };
   H.place_alarm_part=function(a){
     if(!editable())return fail(RO);
@@ -20059,13 +20287,19 @@ var AIB=(function(){
       else{nd.autoClose=true;nd.closeAfter=Math.max(1,Math.min(600,Math.round(+a.close_after_s||nd.closeAfter||6)))}
       f.door=nd;
     }
-    if(a.range_m!=null||a.raises_alarm!=null){
+    if(o.type==="sentry"&&SENTRY_ARGS.some(function(n){return a[n]!=null})){
+      if(!o.own)return fail("The level's own sentry guns keep their settings: move or remove them, or place one of yours.");
+      var sg=sentryArgs(a,sentryOf(o));if(sg.error)return fail(sg.error);
+      f.sentry=sg.k;
+      if(a.height_m!=null)f.z=+(sentryFloor(o.x,o.y,o.z-sentryHeight(o))+sg.k.height).toFixed(3);
+    }
+    else if(a.range_m!=null||a.raises_alarm!=null){
       if(o.type!=="camera")return fail("range_m and raises_alarm are for cameras.");
       if(a.range_m!=null){var cm=clone(o.cam)||{};cm.range=Math.max(5,Math.min(80,+a.range_m));f.cam=cm}
       if(a.raises_alarm!=null){f.alarm=!!a.raises_alarm;if(f.alarm){var sy=nearestAlarm(o.x,o.y);if(sy)f.alarmId=sy.key}}
     }
     if(a.stays_pressed!=null){if(o.type!=="switch")return fail("stays_pressed is for switches.");f.stays=!!a.stays_pressed}
-    if(!Object.keys(f).length)return fail("Say what to change: name, count, closes_by_itself, close_after_s, range_m, raises_alarm or stays_pressed.");
+    if(!Object.keys(f).length)return fail("Say what to change: name, count, closes_by_itself, close_after_s, range_m, raises_alarm, stays_pressed, or a sentry gun's height_m, on, side and their events.");
     setProp(o,f);changed();
     return {ok:true,thing:brief(o),ids:[idOf(o)],at:{x:o.x,y:o.y}};
   };
@@ -20366,6 +20600,10 @@ var AIB=(function(){
     {name:"build_compound",description:"A ready fenced compound centred on a point: fence or wall round a rectangle, a sliding gate with a switch on the side facing the player's start, a floodlight, watchtowers, guards at the gate (only where walkways are near), and levelled ground.",parameters:P(withXY({width:{type:"number",description:"16 to 100 m"},depth:{type:"number",description:"16 to 100 m"},wall:{type:"string",enum:["fence","wall"]},towers:{type:"integer",enum:[0,2,4]},guards:{type:"integer",description:"0 to 4"},gate:{type:"boolean"},light:{type:"boolean"},level_ground:{type:"boolean"}}))},
     {name:"place_pickup",description:"A weapon, ammo or item to pick up (list_catalog kind weapons).",parameters:P(Object.assign(withXY({item:{type:"string"},count:{type:"integer"},floor:{type:"string"}}),FACE),["item"])},
     {name:"place_camera",description:"A security camera, mounted on the nearest wall within 4 m facing out (else on its own 3 m post). It raises the nearest alarm when it sees the player.",parameters:P(Object.assign(withXY({sweep:{type:"boolean",description:"sweeps side to side (default) or fixed"},range_m:{type:"number"},raises_alarm:{type:"boolean"}}),FACE))},
+    {name:"place_sentry_gun",description:"A sentry gun, as level 14 has: it hangs from a ceiling (Apply hangs it just under the one over it, if one is about height_m up; in the open it hangs in the air, so put it inside a building or under a roof) and turns right round, firing at whoever is not on its side within range_m. on: always (default), alarm (from when the alarm goes off: alarm is its key, else the nearest) or event (event_number). off_event_number: switched off for good when that event happens. side: enemy (fires at the player, default), friend (fires at the enemy) or turns (at the player until side_event_number happens, then at the enemy, as level 14's do when their terminal is hacked).",
+      parameters:P(Object.assign(withXY({range_m:{type:"number",description:"5 to 100, default 50"},height_m:{type:"number",description:"how high it hangs over the floor or ground, 2.2 to 8, default 3.5"},
+        on:{type:"string",enum:["always","alarm","event"]},alarm:{type:"string",description:"for on alarm: an alarm key from get_overview"},event_number:{type:"integer"},
+        off_event_number:{type:"integer"},side:{type:"string",enum:["enemy","friend","turns"]},side_event_number:{type:"integer"}}),FACE))},
     {name:"place_alarm_part",description:"Alarm hardware: a button (raises and silences the alarm), a siren, a flashing light (these join the nearest alarm system, or the one given), or a new alarm system for a part of the map that has none.",parameters:P(withXY({kind:{type:"string",enum:["button","siren","light","system"]},alarm:{type:"string",description:"an alarm key from get_overview"},name:{type:"string"}}),["kind"])},
     {name:"move_item",description:"Move or turn a thing, yours or the level's (not doors). z is set from the ground unless given.",parameters:P(Object.assign(withXY({id:{type:"string"},z:{type:"number"}}),FACE),["id"])},
     {name:"remove_item",description:"Remove a thing, yours or the level's (the level's comes back if the mission is rebuilt without the removal). Not the player start: a mission can't run without it, and removing a selection leaves it too.",parameters:P({id:{type:"string"}},["id"])},
@@ -20457,8 +20695,10 @@ var AIB=(function(){
     {name:"list_ground_materials",kind:"look",look:true,description:"What this level's ground can be painted with: grass, dirt, rock and so on.",parameters:P({})},
     {name:"paint_ground",kind:"ground",description:"Paint what the ground is made of, not its height: radius metres round a point, or along a line of points [[x, y], ...]: a dirt track, a rocky yard. erase puts back the level's own.",
       parameters:P(withXY({material:{type:"string",description:"a name from list_ground_materials"},radius:{type:"number",description:"metres, default 6"},along:{type:"array",items:{type:"array",items:{type:"number"}}},erase:{type:"boolean"}}))},
-    {name:"edit_thing",description:"Change a thing that is not a guard: name (yours), count (a pickup), closes_by_itself and close_after_s (a door), range_m and raises_alarm (a camera), stays_pressed (a switch).",
-      parameters:P({id:{type:"string"},name:{type:"string"},count:{type:"integer"},closes_by_itself:{type:"boolean"},close_after_s:{type:"number"},range_m:{type:"number"},raises_alarm:{type:"boolean"},stays_pressed:{type:"boolean"}},["id"])},
+    {name:"edit_thing",description:"Change a thing that is not a guard: name (yours), count (a pickup), closes_by_itself and close_after_s (a door), range_m and raises_alarm (a camera), stays_pressed (a switch); a sentry gun of yours takes place_sentry_gun's settings (range_m, height_m, on, alarm, event_number, off_event_number: 0 for none, side, side_event_number).",
+      parameters:P({id:{type:"string"},name:{type:"string"},count:{type:"integer"},closes_by_itself:{type:"boolean"},close_after_s:{type:"number"},range_m:{type:"number"},raises_alarm:{type:"boolean"},stays_pressed:{type:"boolean"},
+        height_m:{type:"number"},on:{type:"string",enum:["always","alarm","event"]},alarm:{type:"string"},event_number:{type:"integer"},off_event_number:{type:"integer"},
+        side:{type:"string",enum:["enemy","friend","turns"]},side_event_number:{type:"integer"}},["id"])},
     {name:"restore_thing",description:"Put one of the level's own things back as the level has it, undoing what was changed about it.",parameters:P({id:{type:"string"}},["id"])},
     {name:"edit_level_walkway",kind:"ground",description:"Change one of the level's own walkway points, the nearest within within_m (default 3) of a point: move it (to_x, to_y), remove it, or restore it. Yours go with add_walkways and remove_walkways.",
       parameters:P(withXY({action:{type:"string",enum:["move","remove","restore"]},to_x:{type:"number"},to_y:{type:"number"},within_m:{type:"number"}}))},

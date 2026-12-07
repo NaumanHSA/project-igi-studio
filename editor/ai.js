@@ -1562,6 +1562,7 @@ function label(name, a, r) {
     case "build_compound": return "Built a fenced compound" + where + (r.pieces ? ", " + r.pieces + " pieces" : "");
     case "place_pickup": return "Placed " + ((r.placed && r.placed[0] && r.placed[0].name) || a.item || "an item") + where;
     case "place_camera": return "Camera " + (r.mounted_on ? "on " + r.mounted_on : "placed") + (r.mounted_on && a.place && r.mounted_on.toLowerCase() === String(a.place).toLowerCase() ? "" : where);
+    case "place_sentry_gun": return "Hung a sentry gun" + where + (a.side === "friend" ? ", on your side" : a.on === "alarm" ? ", on with the alarm" : "");
     case "place_alarm_part": return "Added " + ({ button: "an alarm button", siren: "a siren", light: "an alarm light", system: "an alarm system" }[a.kind] || "alarm hardware") + where;
     case "move_item": return "Moved " + ((r.item && r.item.name) || a.id || "a thing");
     case "remove_item": return "Removed " + (r.removed || a.id || "a thing");
@@ -1633,6 +1634,7 @@ function knowledge(kinds, drop) {
     "- Snipers and lookouts on a tower: place_guards with positions inside the tower and floor \"top\" (look_around shows a building's floors). A tower from the inventory brings walkway points for its platform, as the game's own towers have them, so a guard up there needs nothing more.",
     "- Fixing a problem means making the thing work, not taking it away. A guard with no walkways where he stands, or standing above or below them: lay walkways where he stands (add_walkways), or stand him on a building's floor or a tower's platform, which come with walkway points. Never remove a guard, camera, building or objective just to make a check pass, unless the user asks for it; if nothing else works, say so and ask first.",
     "- Cameras mount on a wall within 4 m, else on a 3 m post; each raises the nearest alarm system when it sees the player. An area with no alarm system needs one (place_alarm_part system) for cameras and buttons to matter.",
+    "- A sentry gun (place_sentry_gun) hangs from a ceiling, as level 14's do: put it inside a building or under a roof. It turns right round and fires within its range; it can come on with the alarm and be turned to the player's side by an event. Turned over to stand on the ground it does not fire, so the studio never stands one.",
     "- The map computer shows 6 objectives. The level's own objectives stay until removed: for a new mission, remove them (remove_objectives with level_objectives true) and add your own. Give each objective a short text.",
     "- hack targets are the level's own terminals; kill, destroy and collect need targets the game can test (no_task_id means it can't).",
     "- Keep a way on foot from the player start to every objective, and don't wall the player in.",

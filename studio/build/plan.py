@@ -157,7 +157,8 @@ OWN_FLIGHTS = [o for o in objects if isinstance(o.get("flight"), dict) and str(o
                and str(o["flight"].get("id", "")).isdigit()]
 objects = [o for o in objects if o not in OWN_CARS and o not in OWN_FLIGHTS]
 cameras = [p for p in PLACE if p.get("type") == "camera"]
-alarm_kit = [p for p in PLACE if p.get("type") in ("switch", "siren", "alarmlight", "alarmctl")]
+sentries = [p for p in PLACE if p.get("type") == "sentry"]
+alarm_kit =[p for p in PLACE if p.get("type") in ("switch", "siren", "alarmlight", "alarmctl")]
 ALARM_IDS = {}                  # plan key ("own:<uid>") -> AlarmControl task id
 ALARM_TRIGGER = {}              # plan key -> the terms that raise it
 ALARM_SILENCE = {}              # plan key -> the buttons that also switch it off
@@ -244,6 +245,9 @@ for _lv, _names in _by_level.items():
     _anywhere.update(_names)
 IMPORTS = set()
 CAM_MODELS = ("313_01_1", "313_02_1", "313_03_1")     # holder, camera, destroyed camera
+# a sentry gun's holder: the plate it hangs from, which carries the gun (456_12_1,
+# the same family, so it comes along with it)
+SENTRY_MODEL = "456_11_1"
 # the rest of the alarm hardware: button, siren, flashing light (on and off)
 # 234_01_1 is the button every shipped alarm uses; 202_01_1 is the gate panel
 ALARM_MODELS = {"switch": ("234_01_1",), "siren": ("310_01_1",), "alarmlight": ("344_03_1", "344_01_1"),
@@ -277,6 +281,8 @@ for o in objects:
 for _cam in cameras:
     for _cm in CAM_MODELS:
         need_model(_cm, _cam.get("name") or "camera")
+for _sg in sentries:
+    need_model(SENTRY_MODEL, _sg.get("name") or "sentry gun")
 for _kit in alarm_kit:
     for _km in (("202_01_1",) if _kit.get("gate") else ALARM_MODELS.get(_kit["type"], ())):
         need_model(_km, _kit.get("name") or _kit["type"])
@@ -1109,6 +1115,52 @@ for _d in PLACE:
     _d["x"], _d["y"], _d["z"], _d["gamma"] = _x, _y, _z, _g
 if _moved_doors:
     report.append("%d thing(s) of a building's own moved with it" % _moved_doors)
+
+# A sentry gun's holder is a plate the gun hangs under, 1.3 m down, and level 14
+# hangs them from its ceilings 4 to 5 m up. Hanging is the only way it works:
+# turned over to stand on the ground (alpha half a turn) it fired at nothing (seen
+# in the game, 2026-12-07). So it hangs at its height over the floor or ground
+# under it, or just under a ceiling there, if one is about that high: snapping to
+# any ceiling put one of level 14's 2 m over where the level hangs it.
+SENTRY_HEIGHT = (2.2, 8.0, 3.5)         # metres over the floor or ground: least, most, by default
+SENTRY_REACH = 2.0                      # metres over its height a ceiling may be, to hang it from
+SENTRY_CEILING = 0.05                   # how far under a ceiling the plate sits
+
+
+def sentry_height(s):
+    try:
+        h = float((s.get("sentry") or {}).get("height"))
+    except (TypeError, ValueError):
+        h = SENTRY_HEIGHT[2]
+    return max(SENTRY_HEIGHT[0], min(SENTRY_HEIGHT[1], h))
+
+
+def sentry_z(s):
+    """(z of its plate, what it hangs from: "ceiling" or None): s["z"] is where the
+    editor put the plate, its height over what it saw under it."""
+    h = sentry_height(s)
+    if s.get("exact") or _surface is None or NO_SNAP:
+        return float(s["z"]), None
+    # asked from the floor itself: under a roof the floor asked from is trusted, and
+    # asked from over it, the gun rose with every dry run the editor took it from
+    floor = float(s["z"]) - h
+    g, _how = rest_z(s["x"], s["y"], floor, None)
+    floor = g if g is not None else floor
+    # a ceiling over the floor with room under it for the gun (1.3 m) and someone
+    # walking under that
+    over = [c[1] for c in _surface.candidates(s["x"], s["y"])
+            if c[0] not in ("terrain", "node") and floor + SENTRY_HEIGHT[0] <= c[1] <= floor + h + SENTRY_REACH]
+    if over:
+        return min(over) - SENTRY_CEILING, "ceiling"
+    return floor + h, None
+
+
+for _s in sentries:
+    _z, _s["_hangs"] = sentry_z(_s)
+    if abs(_z - float(_s["z"])) > 0.15:
+        warnings.append("%s: z %.2f -> %.2f (%s)" % (_s.get("name") or "a sentry gun", float(_s["z"]), _z,
+                                                      "under the ceiling" if _s["_hangs"] else "at its height over what is under it"))
+    _s["z"] = round(_z, 3)
 
 # Every height is settled now: the editor takes them from here, so its map and
 # its 3D close-up show things where the game will have them (serve.py
@@ -3398,6 +3450,94 @@ if CAM_OWN:
                   % len(CAM_OWN))
 if cameras:
     report.append("cameras: %d placed, %d raise the alarm" % (len(cameras), sum(1 for c in cameras if c.get("alarm", True))))
+
+# ---------------------------------------------------------------- sentry guns
+# AIStationaryGunHolder, as level 14 writes its sentry guns: position, orientation
+# (three angles, the heading last), the holder model, the view cone's two angles
+# and its length (360, 360 and 50 m there: it turns right round), then when it is
+# on and its team. The team is the side it is on: 1 the enemy's, so it fires at
+# the player; 0 the player's, so it fires at the enemy (level 14's turn to the
+# player's side once terminal 301 is hacked; seen in the game, 2026-12-07, one of
+# the player's killed an enemy guard 14 m from it in 10 s). Where it hangs is
+# settled with the other heights (sentry_z), before the editor is told them.
+SENTRY_RANGE = (5.0, 100.0, 50.0)       # metres: least, most, and what level 14 gives its own
+SENTRY_IDS = {}                         # plan uid -> task id
+
+
+def _latched(cond, label):
+    """An expression that stays true once cond has been: what starts something
+    on the alarm, whatever the alarm does after."""
+    lid = take_id()
+    if lid is None:
+        return None
+    blocks.append('Task_New(%d, "EditVariable", "%s", 0, 0, 0, 0, "EditVariable_%d.nValue == 0 && (%s)", ""), %s'
+                  % (lid, _qstr_early(label, 60), lid, cond, EOL))
+    return "EditVariable_%d.nValue == 1" % lid
+
+
+def sentry_on(s, name):
+    """When a sentry gun is on: always, from the alarm (the one chosen, else the
+    nearest), or from an event; and off for good after an event, if one is given."""
+    k = s.get("sentry") or {}
+    on, why = "1", None
+    if k.get("on") == "alarm":
+        cond = alarm_expr_of(k.get("alarmId"))
+        if not cond:
+            near = alarm_control_near(s["x"], s["y"], reach=1e9)
+            cond = "AlarmControl_%d.isAlarm" % near if near is not None else None
+        if cond:
+            on = _latched(cond, "%s on" % name) or "1"
+            why = "from when the alarm goes off"
+        else:
+            warnings.append("%s comes on with the alarm, and there is no alarm to start it: it is on from the start" % name)
+    elif k.get("on") == "event":
+        cond = event_fired(k.get("event"))
+        if cond:
+            on, why = cond, "once %s happens" % event_name(k.get("event"))
+        else:
+            warnings.append("%s comes on with an event that is no longer in the mission: it is on from the start" % name)
+    off = event_fired(k.get("offEvent")) if k.get("offEvent") else None
+    if k.get("offEvent") and not off:
+        warnings.append("%s is switched off by an event that is no longer in the mission: it stays on" % name)
+    if off:
+        on = "(%s) && !(%s)" % (on, off) if on != "1" else "!(%s)" % off
+        why = (why + ", " if why else "") + "until %s happens" % event_name(k.get("offEvent"))
+    return on, why
+
+
+def sentry_team(s, name):
+    """Which side it fires for: the enemy's (1), the player's (0), or the enemy's
+    until an event turns it, as level 14's turn when its terminal is hacked."""
+    k = s.get("sentry") or {}
+    side = k.get("side") or "enemy"
+    if side == "friend":
+        return "0", "on your side"
+    if side == "turns":
+        cond = event_fired(k.get("sideEvent"))
+        if cond:
+            return "!(%s)" % cond, "turns to your side once %s happens" % event_name(k.get("sideEvent"))
+        warnings.append("%s turns to your side on an event that is no longer in the mission: it stays the enemy's" % name)
+    return "1", None
+
+
+for s in sentries:
+    sid = take_id()
+    if sid is None:
+        break
+    s["_tid"] = sid
+    SENTRY_IDS[s.get("uid")] = sid
+    k = s.get("sentry") or {}
+    name = _qstr_early(s.get("name") or "Sentry gun", 60)
+    rng = round(_real(k.get("range"), SENTRY_RANGE[0], SENTRY_RANGE[1], SENTRY_RANGE[2]), 2)
+    on, why_on = sentry_on(s, name)
+    team, why_team = sentry_team(s, name)
+    hangs = s.get("_hangs")
+    blocks.append('Task_New(%d, "AIStationaryGunHolder", "%s", %s, %s, %s, 0, 0, %s, "%s", 360.0, 360.0, %r, %s, %s), %s'
+                  % (sid, name, q(s["x"]), q(s["y"]), q(s["z"]), repr(round(float(s.get("gamma") or 0), 5)),
+                     SENTRY_MODEL, rng, _qv(on), _qv(team), EOL))
+    report.append("sentry gun %s: %s, %.0f m%s%s" % (name, "under a ceiling" if hangs == "ceiling" else "hanging in the open",
+                                                      rng, ", on " + why_on if why_on else "",
+                                                      ", " + why_team if why_team else ""))
 
 # ---------------------------------------------------------------- alarms
 # An alarm system is one AlarmControl and everything that names it by task id.

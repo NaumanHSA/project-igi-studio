@@ -3,6 +3,21 @@
 What changed in each release of Project IGI Studio, newest first. Each
 section is also that release's notes on GitHub.
 
+## Unreleased
+
+### New
+
+- **Sentry guns** ([#15](https://github.com/NaumanHSA/project-igi-studio/issues/15)).
+  Finding the Bomb's five sentry guns show on the map and in 3D, with what switches them
+  on and whose side they are on, and they can be moved or taken out. Place your own from
+  the Security panel, on any level: it hangs from the ceiling over where you put it, as
+  level 14's do, and turns right round. Set how high it hangs and how far it fires, whether
+  it is on from the start, from the alarm or from an event, an event that switches it off
+  for good, and whose side it is on, including one that turns to yours when an event
+  happens, as level 14's do when their terminal is hacked. The AI designer and agents
+  over MCP place them with `place_sentry_gun`.
+- The level data is rebuilt once after updating, to read the sentry guns out of level 14.
+
 ## 2.2.0
 
 ### New

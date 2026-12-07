@@ -477,6 +477,26 @@ def extract(level, src_path=None, ai_dir=None):
                                           "delay": float(delay), "fovV": int(fov_v), "fov": int(fov),
                                           "range": float(rng), "on": on.replace("\\n", " ").strip()[:200]}
 
+    # ---- Sentry guns ---------------------------------------------------------
+    # AIStationaryGunHolder: Position, Orientation (three angles, the heading last),
+    # Holder model (456_11_1, a plate the gun 456_12_1 hangs under), the view cone's
+    # two angles and its length, the On expression and the Team expression: the side
+    # it fires for, 1 the enemy's, 0 the player's. Only level 14 has them: hung from
+    # its ceilings, on once a camera sees the player, off for a while when one
+    # terminal is hacked, turned on the enemy when another is.
+    pat = re.compile(r'Task_New\((-?\d+), "AIStationaryGunHolder", "([^"]*)", (-?[\d.eE+-]+), (-?[\d.eE+-]+), '
+                     r'(-?[\d.eE+-]+), (-?[\d.eE+-]+), (-?[\d.eE+-]+), (-?[\d.eE+-]+), "([^"]*)", '
+                     r'(-?[\d.eE+-]+), (-?[\d.eE+-]+), (-?[\d.eE+-]+), "((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)"')
+    for mm in pat.finditer(src):
+        tid, nm, x, y, z, a, b, g, model, va, vg, vl, on, team = mm.groups()
+        objects.append({"id": int(tid), "type": "sentry", "qtype": "AIStationaryGunHolder", "name": nm or "Sentry gun",
+                        "model": model, "modelName": "Sentry gun",
+                        "x": round(float(x)/SCALE, 2), "y": round(float(y)/SCALE, 2), "z": round(float(z)/SCALE, 2),
+                        "gamma": round(float(g), 4), "ref": ref("AIStationaryGunHolder", x, y, z),
+                        "sentry": {"range": round(float(vl), 2), "fov": round(float(vg)), "fovV": round(float(va)),
+                                   "on": on.replace("\\n", " ").strip()[:200], "team": team.replace("\\n", " ").strip()[:200]},
+                        "cutscene": in_cutscene(cuts, mm.start())})
+
     # ---- Fence tasks ---------------------------------------------------------
     # Not the same thing as a fence PROP. A "Fence" task is the engine's
     # interactive fence - the one the player can climb (the wooden fence tying

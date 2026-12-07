@@ -81,6 +81,12 @@ player can get through it first time, and an alarm is bad news rather than the e
   afterwards, so that it is not simply the level again.
 - **Alarm with consequences.** Cameras and sirens that bring reinforcements make stealth
   worth it. Give the player a way to deal with them.
+- **Sentry guns are a set piece, not a fence.** Only level 14 has them: five, hung from the
+  ceilings of its rooms and corridors, coming on once a camera sees the player, off for a
+  while when one terminal is hacked and turned on the enemy when another is. Put them
+  indoors or under a roof (`place_sentry_gun` hangs them from the ceiling over them), give
+  the player a way past them (an event that switches them off or turns them), and keep them
+  few: each one turns right round and hits hard.
 - **Objectives in a sensible order,** across the map and at different heights, with the
   hardest one last. The game's levels usually have two to five. At most 6: the map computer
   shows no more.
