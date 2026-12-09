@@ -505,7 +505,10 @@ function skeletons(n) {
 function paintCards() {
   var g = $("cm-grid");
   if (!g) return;
-  g.innerHTML = LIST.items.map(cardHtml).join("") + (LIST.busy && !LIST.items.length ? skeletons(6) : "");
+  // cardHtml(c) and not map(cardHtml): map passes each card's index as the second
+  // argument, which cardHtml takes as "a preview", and every card after the first
+  // was drawn as one: no Open on hover, and a click on it did nothing
+  g.innerHTML = LIST.items.map(function (c) { return cardHtml(c) }).join("") + (LIST.busy && !LIST.items.length ? skeletons(6) : "");
   if (LIST.loaded && !LIST.items.length && !LIST.err && !LIST.busy) {
     var filtered = LIST.q || LIST.tag || LIST.difficulty || LIST.remixes;
     $("cm-more").innerHTML = '<div class="cmx-empty" style="width:100%">' + radar() + '<b>' + (filtered ? "Nothing on the radar" : "No missions here yet") + '</b>' +

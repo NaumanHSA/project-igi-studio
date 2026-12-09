@@ -3,6 +3,14 @@
 What changed in each release of Project IGI Studio, newest first. Each
 section is also that release's notes on GitHub.
 
+## Unreleased
+
+### Fixed
+
+- **Only the first mission in the community could be opened.** Every card after the
+  first was drawn as a preview: no *Open* on hover, and clicking it did nothing. Since
+  2.0.0.
+
 ## 2.3.0
 
 Sentry guns, and the studio on a Mac.
