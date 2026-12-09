@@ -7,4 +7,4 @@
 
 Run it with:  python -m studio serve
 """
-__version__ = "2.3.0"
+__version__ = "2.3.1"

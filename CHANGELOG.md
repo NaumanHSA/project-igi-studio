@@ -3,13 +3,20 @@
 What changed in each release of Project IGI Studio, newest first. Each
 section is also that release's notes on GitHub.
 
-## Unreleased
+## 2.3.1
 
 ### Fixed
 
 - **Only the first mission in the community could be opened.** Every card after the
   first was drawn as a preview: no *Open* on hover, and clicking it did nothing. Since
   2.0.0.
+
+### New
+
+- **Help where you connect AI.** The MCP panel links to the manual's step-by-step guide
+  to connecting an agent, and Settings, AI models to how to add a model, with an OpenAI
+  key or one running on your own computer
+  ([Connecting AI](https://naumanhsa.github.io/project-igi-studio-site/manual/connect-ai)).
 
 ## 2.3.0
 
