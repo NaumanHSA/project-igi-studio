@@ -118,7 +118,7 @@ function codeRow(id, code) {
 }
 function openSheet() {
   A().sheet("MCP server", '<p class="hint" style="margin:0 0 10px">Connect an AI agent, such as Claude Desktop, and it can make missions right here. You see every change as it happens, and undo works as usual. It uses your agent\'s own account, not the studio\'s AI settings. ' +
-    '<a class="mcp-guide" href="https://naumanhsa.github.io/project-igi-studio-site/manual/agents" target="_blank" rel="noopener">How to connect, step by step</a></p>' +
+    '<a class="mcp-guide" href="https://naumanhsa.github.io/project-igi-studio-site/manual/connect-ai#ai-agents-mcp" target="_blank" rel="noopener">How to connect, step by step</a></p>' +
     '<div class="mcp-state" id="mcp-state"><div class="mcp-t"></div><button class="btn" id="mcp-go" type="button">Start</button></div>' +
     '<p class="mcp-err" id="mcp-err" hidden></p>' +
     '<div id="mcp-connect"><p class="hint" style="margin-top:14px">Loading…</p></div>');

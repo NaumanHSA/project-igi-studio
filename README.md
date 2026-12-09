@@ -46,7 +46,7 @@ and share it with the community.</p>
   happens, as level 14's are when their terminal is hacked
   ([how they work](https://naumanhsa.github.io/project-igi-studio-site/manual/security#sentry-guns)).
 - **On a Mac** (2.3). The studio runs on Macs with Apple Silicon, with the game through
-  Wine ([on a Mac](https://naumanhsa.github.io/project-igi-studio-site/manual/install#on-a-mac)).
+  Wine ([on a Mac](https://naumanhsa.github.io/project-igi-studio-site/manual/getting-started#on-a-mac)).
   Contributed by [@Rohith295](https://github.com/Rohith295).
 
 **2.2** makes events and objectives work in the game: every kind was tried there.
@@ -66,7 +66,7 @@ and share it with the community.</p>
   Claude Desktop, Claude Code or Cursor can plan and build a mission in the open
   studio, and you see every change on the map as it happens. Press **MCP**, then
   **Start**; connecting Claude Desktop is one button
-  ([how to connect](https://naumanhsa.github.io/project-igi-studio-site/manual/agents)).
+  ([how to connect](https://naumanhsa.github.io/project-igi-studio-site/manual/connect-ai#ai-agents-mcp)).
   It has the same tools as the built-in AI designer, one for nearly everything you
   can do: choosing a level, placing guards and patrols, shaping the ground, writing
   the objectives. It can look at the map and the 3D view, and try the mission in a
@@ -204,7 +204,7 @@ The original levels are never touched. Every mission is built from a checked ref
 1. **[Download the installer](https://naumanhsa.github.io/project-igi-studio-site/download)** and run it. It installs for
    your account only, no administrator needed. Windows may warn that it does not know the publisher,
    as the installer is not signed yet: choose **More info**, then **Run anyway**.
-2. **[Connect your game.](https://naumanhsa.github.io/project-igi-studio-site/manual/first-run)** The studio finds your copy of
+2. **[Connect your game.](https://naumanhsa.github.io/project-igi-studio-site/manual/getting-started#connecting-your-game)** The studio finds your copy of
    Project I.G.I., checks it and prepares the levels. A few minutes, once.
 3. **[Build your first mission.](https://naumanhsa.github.io/project-igi-studio-site/manual/first-mission)** Copy one of the
    originals or start from a blank map, place your guards, press **Apply**, and play it.
