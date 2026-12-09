@@ -1084,7 +1084,8 @@ function renderSettings(host) {
     }
     var h = '<h3 class="set-h">AI models</h3>' +
       '<p class="set-lead">Save as many models as you like, then pick which one designs with you and which one helps it. ' +
-      'Switch any time here, or from the model name at the top of the AI panel.</p>' +
+      'Switch any time here, or from the model name at the top of the AI panel. ' +
+      '<a href="https://naumanhsa.github.io/project-igi-studio-site/manual/settings#ai-models" target="_blank" rel="noopener">How to add one: an OpenAI key, or a model on this PC</a></p>' +
       '<div class="set-row2"><div class="field"><span class="lbl">The AI designer uses</span><select id="' + id("main") + '">' + opts(use.main) + '</select></div>' +
       '<div class="field"><span class="lbl">The light model uses</span><select id="' + id("light") + '"' + (lon ? "" : " disabled") + '>' + opts(use.light) + '</select></div></div>' +
       '<label class="set-check"><input type="checkbox" id="' + id("lon") + '"' + (lon ? " checked" : "") + '> Use a light model: a quick one that names chats, reads pictures and looks things up for the designer; a chat can run on it too</label>' +

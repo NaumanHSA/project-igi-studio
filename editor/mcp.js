@@ -35,6 +35,7 @@ var CSS = [
   ".mcp-state small{display:block;margin-top:2px;color:var(--muted);font-size:12.5px;overflow-wrap:anywhere}",
   ".mcp-err{margin:10px 0 0;color:var(--danger,#ff8a7a)}",
   ".mcp-h{margin:18px 0 4px;font-weight:600}",
+  ".mcp-guide{color:var(--player)}",
   ".mcp-row{margin:0 0 12px}",
   ".mcp-row p{margin:0 0 6px;color:var(--muted);font-size:13px}",
   ".mcp-code{display:flex;align-items:flex-start;gap:8px}",
@@ -116,7 +117,8 @@ function codeRow(id, code) {
   return '<div class="mcp-code"><pre id="' + id + '">' + esc(code) + '</pre><button class="btn" type="button" data-copy="' + id + '">Copy</button></div>';
 }
 function openSheet() {
-  A().sheet("MCP server", '<p class="hint" style="margin:0 0 10px">Connect an AI agent, such as Claude Desktop, and it can make missions right here. You see every change as it happens, and undo works as usual. It uses your agent\'s own account, not the studio\'s AI settings.</p>' +
+  A().sheet("MCP server", '<p class="hint" style="margin:0 0 10px">Connect an AI agent, such as Claude Desktop, and it can make missions right here. You see every change as it happens, and undo works as usual. It uses your agent\'s own account, not the studio\'s AI settings. ' +
+    '<a class="mcp-guide" href="https://naumanhsa.github.io/project-igi-studio-site/manual/agents" target="_blank" rel="noopener">How to connect, step by step</a></p>' +
     '<div class="mcp-state" id="mcp-state"><div class="mcp-t"></div><button class="btn" id="mcp-go" type="button">Start</button></div>' +
     '<p class="mcp-err" id="mcp-err" hidden></p>' +
     '<div id="mcp-connect"><p class="hint" style="margin-top:14px">Loading…</p></div>');
