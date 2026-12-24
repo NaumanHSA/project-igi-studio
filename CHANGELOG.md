@@ -3,6 +3,28 @@
 What changed in each release of Project IGI Studio, newest first. Each
 section is also that release's notes on GitHub.
 
+## 2.3.2
+
+Fixes found by [@Zeeshan-Khan17](https://github.com/Zeeshan-Khan17) while making a
+Trainyard remake ([#20](https://github.com/NaumanHSA/project-igi-studio/issues/20)),
+each confirmed in the game.
+
+### Fixed
+
+- **A copy of a level drew its buildings without their light.** The light baked onto a
+  level's buildings and props is stored under the level's own number, and a copy kept
+  its base level's: the game found none, and every building was drawn flat, with none
+  of its shade. Every mission made as a copy since the first release has looked this
+  way; Apply it again and it gets its lighting back.
+- **A driving APC, tank or truck crashed the game on a level that has none.** A vehicle
+  given a route never brought its models along, unlike one standing still. It does
+  now, with what its physics needs: the truck's and the limousine's wheels too.
+- **A parked APC could fire before its alarm or event**, and blowing it up while it
+  waited did not stop a fresh one driving out when the alarm or event came. A parked
+  one holds its fire now, and a wreck stays a wreck.
+- Every kind of task a mission uses is declared in its script, as the game's own levels
+  do: ten levels never declared a driving vehicle's, for one.
+
 ## 2.3.1
 
 ### Fixed

@@ -449,6 +449,12 @@ def move_slots(game, moves, log=print):
     for old, new in moves.items():
         d = slot_dir(game, new)
         _renumber_scripts(d, old, new)
+        # its object lightmaps under the new number, or its buildings lose their light
+        try:
+            from studio.build import object_lightmaps
+            object_lightmaps.correct_slot(d, log=log)
+        except (OSError, ValueError, protect.ProtectedPath) as e:
+            log("mission %d's object lightmaps were left as they are (%s): its next Apply puts them right" % (new, e))
         mk = read_marker(game, new) or {}
         for rec in (mk, mk.get("mission") or {}):
             if isinstance(rec.get("installed"), dict):

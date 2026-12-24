@@ -283,6 +283,33 @@ for _cam in cameras:
         need_model(_cm, _cam.get("name") or "camera")
 for _sg in sentries:
     need_model(SENTRY_MODEL, _sg.get("name") or "sentry gun")
+
+
+# A vehicle of yours that drives is a Car, and a flight of the levels' a Heli or a
+# Plane: they left the objects above, and nothing asked for their models. A driving
+# APC on level 1, which has none, crashed the game as it loaded (0xC0000005,
+# 2026-12-24; issue #20, Zeeshan-Khan17). Its physics names more models the level
+# must have (physicsobj/<kind>/<name>/*.qvm, the main model first): the truck's and
+# the limousine's wheels are another family's, 600_02_1.
+def physics_models():
+    from studio.qvm import read as QREAD
+    out = {}
+    root = pathlib.Path(arg("--game") or paths.game()) / "physicsobj"
+    for f in sorted(root.glob("*/*/*.qvm")):
+        try:
+            names = [s for s in QREAD.parse(f).strings if re.fullmatch(r"\d{3}_\d{2}_\d+", s)]
+        except Exception:                               # noqa: BLE001 - one unreadable script loses only itself
+            continue
+        if names:
+            out.setdefault(names[0], set()).update(names)
+    return out
+
+
+if OWN_CARS or OWN_FLIGHTS:
+    _phys = physics_models()
+    for _v in OWN_CARS + OWN_FLIGHTS:
+        for _m in [_v.get("model")] + sorted(_phys.get(_v.get("model"), ())):
+            need_model(_m, _v.get("name") or DRIVABLE.get(_v.get("model")) or "a vehicle")
 for _kit in alarm_kit:
     for _km in (("202_01_1",) if _kit.get("gate") else ALARM_MODELS.get(_kit["type"], ())):
         need_model(_km, _kit.get("name") or _kit["type"])
@@ -3241,11 +3268,11 @@ for o in OWN_CARS:
     fire = "1" if d.get("fire", True) and o["model"] in ARMED else ""
     sees = max(5, min(300, int(d.get("sees") or 50)))
 
-    def car(tid, ai):
+    def car(tid, ai, can_fire):
         return ('Task_New(%d, "Car", "%s", %s, %s, %s, 0, 0, %s, 0, 0, 0, 0, "%s", TRUE, FALSE, "", "%s", "", 180, 360, %d, '
-                % (tid, name, q(o["x"]), q(o["y"]), q(cz), round(float(o.get("gamma") or 0), 5), o["model"], fire, sees)
+                % (tid, name, q(o["x"]), q(o["y"]), q(cz), round(float(o.get("gamma") or 0), 5), o["model"], can_fire, sees)
                 + EOL + ai + ")")
-    real = car(cid, 'Task_New(%d, "CarAI", "", %d, %d, %d)' % (aid, cid, gid, rid))
+    real = car(cid, 'Task_New(%d, "CarAI", "", %d, %d, %d)' % (aid, cid, gid, rid), fire)
     start = d.get("start") or "now"
     _near = alarm_control_near(o["x"], o["y"], reach=1e9) if start == "alarm" and not d.get("alarmId") else None
     cond = ((alarm_expr_of(d.get("alarmId")) or ("AlarmControl_%d.isAlarm" % _near if _near is not None else None))
@@ -3254,11 +3281,18 @@ for o in OWN_CARS:
         warnings.append("%s starts %s, and there is none to start it: it drives at once"
                         % (name, "on the alarm" if start == "alarm" else "on an event"))
     if cond:
+        # the levels' stand-in pair: a parked copy until the start, then the one that
+        # drives. The parked one never fires (it was given the driver's firing, and an
+        # armed one fired before its alarm or event); and one blown up while it waits
+        # stays a wreck: the start no longer brings a fresh one out of it (issue #20,
+        # Zeeshan-Khan17)
         box, park, fid = take_id(), take_id(), take_id()
-        blocks.append('Task_New(%d, "ConditionalContainer", "%s", "%s || this.isRun", "", "", ' % (box, name, cond) + EOL
-                      + real + "), " + EOL)
+        if None in (box, park, fid):
+            continue
+        blocks.append('Task_New(%d, "ConditionalContainer", "%s", "(!Car_%d.isExploded && (%s)) || this.isRun", "", "", '
+                      % (box, name, fid, cond) + EOL + real + "), " + EOL)
         blocks.append('Task_New(%d, "ConditionalContainer", "%s parked", "!ConditionalContainer_%d.isRun", "", "", ' % (park, name, box)
-                      + EOL + car(fid, 'Task_New(-1, "CarAI", "", %d, -1, -1)' % fid) + "), " + EOL)
+                      + EOL + car(fid, 'Task_New(-1, "CarAI", "", %d, -1, -1)' % fid, "") + "), " + EOL)
     else:
         blocks.append(real + ", " + EOL)
     o["_tid"] = cid
@@ -5434,6 +5468,42 @@ if ('"%s"' % RPG_KIND) in out_src and ('Task_DeclareParameters("%s"' % RPG_KIND)
     else:
         errors.append("the level declares no soldier, so its RPG soldiers can't be declared")
 
+# Every kind of task a level uses is declared in it (Task_DeclareParameters), but for
+# the three kinds of container the game knows itself: all fourteen levels are written
+# so. Each declares only the kinds it has, and a kind the mission brings that its level
+# never had stays undeclared: a driving vehicle's CarAI on level 1, which declares
+# none, crashed the game the moment play began (0xC0000005, 2026-12-24; issue #20,
+# Zeeshan-Khan17). So a kind the script uses and does not declare takes its declaration
+# from a level that has it, after the level's own.
+UNDECLARED_KINDS = {"Container", "Dynamic", "Static"}
+R_DECLARE = re.compile(r'Task_DeclareParameters\(\s*"(\w+)"[^;]*\);')
+
+
+def declare_missing(text):
+    """(text, kinds declared here): the declarations of the kinds text uses and lacks."""
+    have = set(R_DECLARE.findall(text))
+    lack = sorted(set(re.findall(r'Task_New\(\s*-?\d+\s*,\s*"(\w+)"', text)) - have - UNDECLARED_KINDS)
+    if not lack:
+        return text, [], []
+    found = {}
+    for lv_ in range(1, 15):
+        try:
+            other = qvm_source.level_qsc(lv_, arg("--game")).read_text(encoding="latin1")
+        except (OSError, FileNotFoundError):
+            continue
+        for m in R_DECLARE.finditer(other):
+            if m.group(1) in lack:
+                found.setdefault(m.group(1), m.group(0))
+        if len(found) == len(lack):
+            break
+    last = [m.end() for m in R_DECLARE.finditer(text)]
+    if not found or not last:
+        return text, [], lack
+    at = last[-1]
+    add = "".join(EOL + found[k] for k in sorted(found))
+    return text[:at] + add + text[at:], sorted(found), [k for k in lack if k not in found]
+
+
 _at = out_src.find(MARKER)
 if _at >= 0 and out_src[_at + len(MARKER):].lstrip().startswith(")"):
     _pre = out_src[:_at].rstrip()
@@ -5857,6 +5927,12 @@ if FLAT_PATCHES:
     out_src = FL.add_tasks(out_src, FLAT_PATCHES, _task_z, task_end, EOL)
 out_src = _settings(out_src)
 out_src, _bit = _paint(out_src)
+# every task is in the script now: what it uses and the level never declared is declared
+out_src, _declared, _undeclared = declare_missing(out_src)
+if _declared:
+    report.append("declared what the level never had: %s" % ", ".join(_declared))
+if _undeclared:
+    warnings.append("no level declares %s: the game may refuse it" % ", ".join(_undeclared))
 # The game refuses a task with more or fewer parameters than its kind takes,
 # with nothing but "Too few parameters in line 0 of file ...objects.qsc" (a
 # camera alarm one short did it, 2026-09-25). Every task is held to the count

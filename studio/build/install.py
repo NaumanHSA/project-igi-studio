@@ -12,6 +12,7 @@ import json, pathlib, re, shutil
 from studio import protect
 from studio.build import lang
 from studio.build import models as MI
+from studio.build import object_lightmaps
 from studio.build import textures as TEX
 from studio.qvm.compile import compile_qsc, CompileError
 from studio import paths
@@ -31,6 +32,12 @@ def install_level(stage_dir, game_path, level, log=print):
         raise CompileError("level slot not found: %s" % dest)
 
     obj = compile_qsc(stage / "objects.qsc")
+    # the slot's object lightmaps under its own number, or its buildings are drawn
+    # without their light (object_lightmaps.py); one this cannot read is left as it is
+    try:
+        object_lightmaps.correct_slot(dest, log=log)
+    except ValueError as e:
+        log("the level's object lightmaps were left as they are: %s" % e)
     # Models from other levels go in before the script that uses them. If the
     # import fails nothing else has been written yet.
     needed = stage / "models_needed.json"
